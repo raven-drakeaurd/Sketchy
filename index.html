@@ -465,9 +465,28 @@ function addEdge(a,b,g,noClose){
   if(loop){const n=newell(loop);if(n.length()>1e-3){n.normalize();if(loop.every(p=>Math.abs(n.dot(p.clone().sub(loop[0])))<2e-3)){addFace([loop],{gid:g});cleanupLines();return{closed:true};}}}
   return{closed:false};
 }
+// Erasing an edge between two faces that lie in the same plane merges them into one face
+// (as in SketchUp). Edges at a fold or corner still take their faces away with them.
+function mergeFacesAcross(A,B,k){
+  if(A.gid!==B.gid)return false;const nA=fNormal(A);
+  if(Math.abs(nA.dot(fNormal(B)))<1-1e-5||!coplanar(B,nA,A.loops[0][0]))return false;
+  try{
+    const big=faceArea(A)>=faceArea(B)?A:B,n=fNormal(big),fr=frameOf(n,big.loops[0][0]),g=big.gid;
+    const un=PC.union([loopsTo2(A.loops,fr)],[loopsTo2(B.loops,fr)]);if(un.length!==1)return false;
+    const oldEdges=[];for(const f of[A,B])for(const L of f.loops)for(let i=0;i<L.length;i++)oldEdges.push([L[i],L[(i+1)%L.length]]);
+    removeFace(A,false);removeFace(B,false);
+    const merged=polyToFaces(un,fr,false,{mat:big.mat,bmat:big.bmat,gid:g,smooth:A.smooth!=null&&A.smooth===B.smooth?A.smooth:null});
+    M.faces.push(...merged);healTJunctions(merged,g);
+    // Other edges the two faces shared now lie inside the merged face; keep them as loose lines, as SketchUp does.
+    const used=faceEdgeKeys(g);for(const l of M.lines)used.add(ek(l.a,l.b,l.gid));
+    for(const [a,b] of oldEdges){const kk=ek(a,b,g);if(kk===k||used.has(kk))continue;used.add(kk);M.lines.push({id:nid(),a:a.clone(),b:b.clone(),gid:g});}
+    return true;
+  }catch(e){console.warn('merge failed',e);return false;}
+}
 function eraseEdgeKey(k){
   M.lines=M.lines.filter(l=>ek(l.a,l.b,l.gid)!==k);
   const hit=M.faces.filter(f=>f.loops.some(L=>L.some((p,i)=>ek(p,L[(i+1)%L.length],f.gid)===k)));
+  if(hit.length===2&&mergeFacesAcross(hit[0],hit[1],k)){delete M.soft[k];return;}
   hit.forEach(f=>removeFace(f,true,k));
   M.lines=M.lines.filter(l=>ek(l.a,l.b,l.gid)!==k);
   delete M.soft[k];
