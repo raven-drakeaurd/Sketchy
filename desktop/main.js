@@ -17,7 +17,7 @@ try {
 
 let win = null;
 let dirty = false;
-const initialArg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => /\.(skw|json)$/i.test(a) && fs.existsSync(a));
+const initialArg = process.argv.slice(app.isPackaged ? 1 : 2).find(a => /\.(sketchy|skw|json)$/i.test(a) && fs.existsSync(a));
 
 function createWindow() {
   win = new BrowserWindow({
@@ -42,9 +42,9 @@ function createWindow() {
   });
 }
 
-const MODEL_FILTERS = [{ name: 'Sketchy Model', extensions: ['skw'] }, { name: 'JSON', extensions: ['json'] }];
+const MODEL_FILTERS = [{ name: 'Sketchy Model', extensions: ['sketchy'] }];
 const EXPORT_FILTERS = {
-  skw: [{ name: 'Sketchy Model', extensions: ['skw'] }],
+  sketchy: [{ name: 'Sketchy Model', extensions: ['sketchy'] }],
   obj: [{ name: 'Wavefront OBJ', extensions: ['obj'] }],
   png: [{ name: 'PNG Image', extensions: ['png'] }],
   stl: [{ name: 'STL (3D printing)', extensions: ['stl'] }],
@@ -60,7 +60,7 @@ ipcMain.handle('save-model', async (_e, { path: p, name, data }) => {
   return { path: p, name: path.basename(p) };
 });
 ipcMain.handle('open-model', async () => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Sketchy Model', extensions: ['skw', 'json'] }] });
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Sketchy Model', extensions: ['sketchy', 'skw', 'json'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   const p = r.filePaths[0];
   return { path: p, name: path.basename(p), data: fs.readFileSync(p, 'utf8') };

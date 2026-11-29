@@ -12,8 +12,9 @@ Install
    is removed automatically.
 
 Files
-- File > Save / Save As writes .skw model files anywhere on your PC.
-- File > Open reads .skw files (and .json models from the web version).
+- File > Save / Save As writes .sketchy model files anywhere on your PC.
+- File > Open reads .sketchy files (plus older .skw files and .json models
+  from the web version).
 - File > Import STL brings in STL meshes; you choose the units the file uses.
 - File > Export saves STL (for 3D printing), OBJ (for other 3D programs)
   or a PNG of the view.
@@ -21,7 +22,7 @@ Files
   "Continue last model" next time.
 
 Uninstall
-- Double-click "Uninstall Sketchy.cmd". Your .skw files are kept.
+- Double-click "Uninstall Sketchy.cmd". Your .sketchy files are kept.
 
 No internet? Open app\index.html in Chrome or Edge instead; it runs fully
 offline in the browser (saves become downloads).

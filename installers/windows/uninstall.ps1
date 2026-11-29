@@ -1,4 +1,4 @@
-# Removes Sketchy and its shortcuts. Your saved .skw files are not touched.
+# Removes Sketchy and its shortcuts. Your saved .sketchy files are not touched.
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Sketchy'
 Get-Process Sketchy -ErrorAction SilentlyContinue | Stop-Process -Force
 foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {

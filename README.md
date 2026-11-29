@@ -12,7 +12,7 @@ Not affiliated with or endorsed by Trimble or SketchUp.
 - Select, Lasso Select, groups, hide/unhide, undo/redo.
 - Materials with procedural textures, styles (X-ray, wireframe, hidden line, shaded, textured, monochrome), shadows with time of day, and fog.
 - Units in feet and inches, meters or millimeters, with adjustable display precision (Window > Model Info).
-- Files: `.skw` models, STL import (you choose the file's units), STL/OBJ/PNG export.
+- Files: `.sketchy` models (older `.skw` files still open; units, precision and Circle/Polygon side counts are saved with the model), STL import (you choose the file's units), STL/OBJ/PNG export.
 
 ## Project layout
 

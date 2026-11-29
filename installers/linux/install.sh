@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sketchy installer for Linux (per-user, no root needed).
 # Downloads the Electron runtime from GitHub, verifies its SHA-256, installs the app,
-# and adds a menu entry, an icon and a .skw file association.
+# and adds a menu entry, an icon and a .sketchy file association.
 set -euo pipefail
 
 VER=33.2.1
@@ -96,6 +96,7 @@ cat > "$DATA/mime/packages/sketchy.xml" <<'MIME'
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-sketchy">
     <comment>Sketchy model</comment>
+    <glob pattern="*.sketchy"/>
     <glob pattern="*.skw"/>
   </mime-type>
 </mime-info>
