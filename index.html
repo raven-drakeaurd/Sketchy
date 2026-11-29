@@ -318,7 +318,7 @@ function addFace(loops,props={}){
         rem=PC.difference(rem,hp);
       }
       out.push(...polyToFaces(rem,fr,groundFlip,props));
-      M.faces.push(...out);cleanupLines();return out;
+      M.faces.push(...out);healTJunctions(out,gid);cleanupLines();return out;
     }catch(e){console.warn('imprint failed',e);}
   }
   if(groundFlip)loops=loops.map(l=>l.reverse());
@@ -366,17 +366,30 @@ function throughCheck(F){
     }catch(e){console.warn(e);}
   }
 }
+// Is F the skin of a solid? Cast a ray from inside F straight backwards and count the faces
+// it crosses: an odd count means there is material behind F. A face that only touches other
+// geometry along its edges (like a ramp profile drawn against a wall) has none behind it.
+function solidBehind(F){
+  const n=fNormal(F),tri=triangulate(F);let best=null,ba=0;
+  for(const t of tri.tris){const q=t.map(i=>to3(tri.fr,[tri.pts[i].x,tri.pts[i].y]));const a=q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0])).length();if(a>ba){ba=a;best=q;}}
+  if(!best)return false;
+  const o=best[0].clone().add(best[1]).add(best[2]).multiplyScalar(1/3);
+  const dir=n.clone().negate().add(v3(1.3e-4,-0.7e-4,0.9e-4)).normalize();
+  let hits=0;
+  for(const f of M.faces){
+    if(f===F||f.gid!==F.gid||f.hidden)continue;const m=fNormal(f),p0=f.loops[0][0],den=m.dot(dir);
+    if(Math.abs(den)<1e-9)continue;const t=m.dot(p0.clone().sub(o))/den;if(t<=1e-4)continue;
+    const fr=frameOf(m,p0);if(inPoly2(to2(fr,o.clone().addScaledVector(dir,t)),loopsTo2(f.loops,fr)))hits++;
+  }
+  return hits%2===1;
+}
 function pushPull(F,d,ctrl){
   if(!F||Math.abs(d)<1e-4)return;
-  const n=fNormal(F),off=n.clone().multiplyScalar(d),g=F.gid,emap=edgeFaceMap(g);
-  let adjacent=false;const stretch=new Map(),sides=[];
+  const n=fNormal(F),off=n.clone().multiplyScalar(d),g=F.gid;
+  const adjacent=solidBehind(F),sides=[],before=new Set(M.faces);
   for(const L of F.loops){
     const sg=smoothGroups(L);
-    for(let i=0;i<L.length;i++){
-      const a=L[i],b=L[(i+1)%L.length];const others=(emap.get(ek(a,b,g))||[]).filter(x=>x!==F);
-      if(others.length)adjacent=true;
-      sides.push([a.clone(),b.clone(),sg[i]]);
-    }
+    for(let i=0;i<L.length;i++)sides.push([L[i].clone(),L[(i+1)%L.length].clone(),sg[i]]);
   }
   if(!adjacent||ctrl){const base=mkFace(F.loops.map(l=>l.map(p=>p.clone())),{mat:F.mat,bmat:F.bmat,gid:g});if(!adjacent&&d>0)base.loops.forEach(l=>l.reverse());M.faces.push(base);}
   F.loops.forEach(l=>l.forEach(p=>rnd(p.add(off))));
@@ -388,7 +401,21 @@ function pushPull(F,d,ctrl){
     if(newell(q).dot(want)<0)q.reverse();
     placeQuad(q,{gid:g,smooth:sm,noMerge:!!ctrl});
   }
-  throughCheck(F);cleanupLines();
+  throughCheck(F);healTJunctions(M.faces.filter(f=>!before.has(f)||f===F),g);cleanupLines();
+}
+// After faces are created or merged, make neighbouring edges meet at exactly the same points:
+// a corner that lies in the middle of another face's edge is added to that edge (and vice versa),
+// so the surface stays closed for STL export and later edits.
+function healTJunctions(newFaces,g){
+  if(!newFaces.length)return;
+  const verts=new Map();for(const f of M.faces)if(f.gid===g)for(const L of f.loops)for(const p of L)verts.set(vk(p),p);
+  const pts=[...verts.values()];
+  for(const f of newFaces)for(const L of f.loops){
+    for(let i=0;i<L.length;i++){const a=L[i],b=L[(i+1)%L.length],ins=[];
+      for(const p of pts)if(onSegInterior(p,a,b))ins.push(p);
+      if(ins.length){ins.sort((p,q)=>p.distanceToSquared(a)-q.distanceToSquared(a));L.splice(i+1,0,...ins.map(p=>p.clone()));i+=ins.length;}}}
+  const seen=new Set();
+  for(const f of newFaces)for(const L of f.loops)for(const p of L){const k=vk(p);if(seen.has(k))continue;seen.add(k);insertPointOnEdges(p,g);}
 }
 function insertPointOnEdges(x,g){
   for(const f of M.faces){if(f.gid!==g)continue;for(const L of f.loops){for(let i=0;i<L.length;i++){const a=L[i],b=L[(i+1)%L.length];if(onSegInterior(x,a,b)){L.splice(i+1,0,x.clone());break;}}}}
