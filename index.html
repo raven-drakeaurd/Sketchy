@@ -211,6 +211,10 @@ const PREC_CHOICES={
   m:[0,1,2,3,4,5,6].map(d=>[d,(0).toFixed(d)+'m']),
   mm:[0,1,2,3,4,5,6].map(d=>[d,(0).toFixed(d)+'mm'])};
 function setPrecision(p){precision={...PREC_DEFAULT,...(p||{})};}
+// Side counts for the Circle and Polygon tools are part of the model's settings, like units.
+const SIDES_DEFAULT={circle:24,polygon:6};
+function getSides(){return{circle:tools.circle.sides,polygon:tools.polygon.sides};}
+function setSides(o){const v={...SIDES_DEFAULT,...(o||{})};for(const k of['circle','polygon']){const n=parseInt(v[k],10);tools[k].sides=n>=3&&n<=999?n:SIDES_DEFAULT[k];}if(tool&&tool.sides&&!tool.c)showVCB(String(tool.sides));}
 function fmtDec(inch,perInch,suffix,d){const neg=inch<0,a=Math.abs(inch),str=(a*perInch).toFixed(d);
   const approx=Math.abs(parseFloat(str)/perInch-a)>2e-5;return (approx?'~ ':'')+(neg&&parseFloat(str)!==0?'-':'')+str+suffix;}
 function fmtLen(inch){
@@ -1031,6 +1035,8 @@ function setTool(name){
   vp.style.cursor=tool.cursor||'default';$('vcblabel').textContent=tool.vcbLabel||'Measurements';$('vcb').value='';
   hoverFace=null;hoverEdge=null;rebuildScene();setHint();updateInstructor();
 }
+// Is the current tool in the middle of something (a click placed, a drag, a preview)?
+function toolBusy(){const t=tool;if(!t)return false;return!!(t.act||t.start||t.p1||t.c||t.a||t.d||t.drag||(t.st>0));}
 function cancelTool(){if(tool&&tool.cancel)tool.cancel();lockAxis=null;setHint();}
 function setHint(t){$('hint').textContent=t||(tool&&tool.hint?tool.hint():'');}
 function showVCB(t){if(document.activeElement!==$('vcb'))$('vcb').value=t;}
@@ -1204,7 +1210,7 @@ function makeRadial(label,icon,defSides,inscribed){return{label,cursor:cursorFor
     for(let i=0;i<this.sides;i++){const t=i/this.sides*Math.PI*2;pts.push(this.c.clone().addScaledVector(d,this.r*Math.cos(t)).addScaledVector(w,this.r*Math.sin(t)));}return pts;},
   down(){if(!this.pick)return;if(!this.c){this.c=this.pick.p.clone();this.n=this.planeLock?this.planeLock.clone():planeFromPick(this.pick);$('vcblabel').textContent='Radius';setHint();return;}this.finish();},
   finish(){if(!this.pts)return;begin();addFace([this.pts],{gid:ctx});commit(label);this.c=null;this.pts=null;$('vcblabel').textContent='Sides';setHint();},
-  vcb(t){const m=t.trim().match(/^(\d+)\s*s$/i);if(m||(!this.c&&/^\d+$/.test(t.trim()))){const n=parseInt(m?m[1]:t,10);if(n>=3&&n<=999)this.sides=n;if(this.c){this.pts=this.mk();}return;}
+  vcb(t){const m=t.trim().match(/^(\d+)\s*s$/i);if(m||(!this.c&&/^\d+$/.test(t.trim()))){const n=parseInt(m?m[1]:t,10);if(n>=3&&n<=999&&n!==this.sides){this.sides=n;dirty=true;updateTitle();autosave();}if(this.c){this.pts=this.mk();}return;}
     if(!this.c)return;const r=parseLen(t);if(r==null||r<=0)return;this.r=r;if(!this.dir||this.dir.length()<1e-6)this.dir=basisOf(this.n).u.clone();this.pts=this.mk();this.finish();},
   overlay(){const lk=AXIS_INFO(this.planeLock);
     if(this.c&&this.pts){OV.poly(this.pts,lk?lk.col:'#111','rgba(120,150,200,.18)',lk?2:1.5);OV.line(this.c,this.pts[0],'#888',1,[4,3]);}
@@ -1463,7 +1469,9 @@ window.addEventListener('keydown',e=>{
   if(e.key==='Control'||e.key==='Meta'){if(!e.repeat&&tool.toggleCopy)tool.toggleCopy();return;}
   if(ctrl){const map={z:undo,y:redo,a:selectAll,t:selectNone,c:copyClip,x:cutClip,v:pasteClip,s:saveModel,n:fileNew,o:openDialog};if(map[k]){e.preventDefault();if(k==='z'&&e.shiftKey)redo();else map[k]();}return;}
   if(e.key==='Shift'){if(!e.repeat&&tool.pick&&tool.pick.type==='axis'&&!lockAxis){shiftLock=tool.pick.axis;}return;}
-  if(e.key==='Escape'){closeMenus();cancelTool();if(toolName==='select'){if(selCount()){clearSel();rebuildScene();updateInfo();}else if(ctx!=null)closeGroup();}return;}
+  if(e.key==='Escape'){closeMenus();const busy=toolBusy();cancelTool();
+    if(!busy){if(selCount()){clearSel();hoverFace=null;hoverEdge=null;rebuildScene();updateInfo();}else if(ctx!=null)closeGroup();}
+    return;}
   if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSel();return;}
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();const ax=e.key==='ArrowRight'?X:e.key==='ArrowLeft'?Y:Z;
     if(tool.setPlaneLock)tool.setPlaneLock(tool.planeLock&&tool.planeLock.equals(ax)?null:ax);else lockAxis=lockAxis===ax?null:ax;
@@ -1529,32 +1537,32 @@ function pasteClip(){if(!clip)return;const sub=deser(clip);begin();const gmap={}
 function storeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
 function storeSet(k,v){try{localStorage.setItem(k,v);return true;}catch(e){return false;}}
 let autosaveTimer=null;
-function autosave(){clearTimeout(autosaveTimer);autosaveTimer=setTimeout(()=>storeSet('sw17-autosave',JSON.stringify({name:fileName,units,precision,model:ser(M)})),400);}
+function autosave(){clearTimeout(autosaveTimer);autosaveTimer=setTimeout(()=>storeSet('sw17-autosave',JSON.stringify({name:fileName,units,precision,sides:getSides(),model:ser(M)})),400);}
 function savedModels(){try{return JSON.parse(storeGet('sw17-models')||'{}');}catch(e){return{};}}
 function updateTitle(){const t=(dirty?'*':'')+fileName+' - Sketchy';$('wintitle').textContent=t;document.title=STANDALONE?t:'Sketchy';if(NATIVE&&NATIVE.setDirty)NATIVE.setDirty(dirty);}
 function loadModelString(s,name){cancelTool();M=deser(s);ctx=null;clearSel();undoS=[];redoS=[];fileName=name||'Untitled';dirty=false;matCache.clear();updateCtxBar();refresh();zoomExtents(false);}
 function fileNew(){cancelTool();filePath=null;M=newModel();ctx=null;clearSel();undoS=[];redoS=[];fileName='Untitled';dirty=false;setDefaultView();updateCtxBar();refresh();}
-function modelFileText(){return JSON.stringify({app:'Sketchy',version:1,units,precision,model:JSON.parse(ser(M))});}
+function modelFileText(){return JSON.stringify({app:'Sketchy',version:1,units,precision,sides:getSides(),model:JSON.parse(ser(M))});}
 function downloadFile(name,data,mime){const blob=data instanceof Blob?data:new Blob([data],{type:mime||'application/octet-stream'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);}
 async function fileSave(as){
   const data=modelFileText();
-  if(NATIVE){const r=await NATIVE.saveModel({path:as?null:filePath,name:(fileName==='Untitled'?'Untitled':fileName)+'.skw',data});if(!r)return;filePath=r.path;fileName=r.name.replace(/\.(skw|json)$/i,'');}
-  else downloadFile((fileName==='Untitled'?'Untitled':fileName)+'.skw',data,'application/json');
-  dirty=false;updateTitle();toast('Saved '+fileName+'.skw');
+  if(NATIVE){const r=await NATIVE.saveModel({path:as?null:filePath,name:(fileName==='Untitled'?'Untitled':fileName)+'.sketchy',data});if(!r)return;filePath=r.path;fileName=r.name.replace(/\.(sketchy|skw|json)$/i,'');}
+  else downloadFile((fileName==='Untitled'?'Untitled':fileName)+'.sketchy',data,'application/json');
+  dirty=false;updateTitle();toast('Saved '+fileName+'.sketchy');
 }
-function parseModelFile(text){const o=JSON.parse(text);if(o&&o.model){if(o.units)units=o.units;setPrecision(o.precision);return typeof o.model==='string'?o.model:JSON.stringify(o.model);}if(o&&o.faces)return text;throw new Error('not a model');}
+function parseModelFile(text){const o=JSON.parse(text);if(o&&o.model){if(o.units)units=o.units;setPrecision(o.precision);setSides(o.sides);return typeof o.model==='string'?o.model:JSON.stringify(o.model);}if(o&&o.faces)return text;throw new Error('not a model');}
 async function fileOpen(){
-  if(NATIVE){const r=await NATIVE.openModel();if(!r)return;try{loadModelString(parseModelFile(r.data),r.name.replace(/\.(skw|json)$/i,''));filePath=r.path;}catch(e){toast('That file is not a Sketchy model.');}return;}
-  const inp=document.createElement('input');inp.type='file';inp.accept='.skw,.json,application/json';inp.onchange=()=>{const f=inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{loadModelString(parseModelFile(rd.result),f.name.replace(/\.(skw|json)$/i,''));filePath=null;}catch(e){toast('That file is not a Sketchy model.');}};rd.readAsText(f);};inp.click();
+  if(NATIVE){const r=await NATIVE.openModel();if(!r)return;try{loadModelString(parseModelFile(r.data),r.name.replace(/\.(sketchy|skw|json)$/i,''));filePath=r.path;}catch(e){toast('That file is not a Sketchy model.');}return;}
+  const inp=document.createElement('input');inp.type='file';inp.accept='.sketchy,.skw,.json,application/json';inp.onchange=()=>{const f=inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{loadModelString(parseModelFile(rd.result),f.name.replace(/\.(sketchy|skw|json)$/i,''));filePath=null;}catch(e){toast('That file is not a Sketchy model.');}};rd.readAsText(f);};inp.click();
 }
 async function saveExport(name,data,kind){if(NATIVE){const r=await NATIVE.exportFile({name,data,kind});if(r)toast('Exported '+r.name);}else{downloadFile(name,kind==='png'?dataURLBlob(data):(data instanceof Uint8Array?new Blob([data]):data),kind==='png'?'image/png':'text/plain');}}
 function dataURLBlob(u){const b=atob(u.split(',')[1]);const a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new Blob([a],{type:'image/png'});}
-function saveModel(){if(STANDALONE){fileSave(false);return;}if(fileName==='Untitled'){saveAs();return;}const all=savedModels();all[fileName]={units,precision,model:ser(M),t:Date.now()};if(storeSet('sw17-models',JSON.stringify(all))){dirty=false;updateTitle();toast('Saved "'+fileName+'" in this browser');}else toast('This browser blocked saving. Use File › Export to copy the model instead.');}
+function saveModel(){if(STANDALONE){fileSave(false);return;}if(fileName==='Untitled'){saveAs();return;}const all=savedModels();all[fileName]={units,precision,sides:getSides(),model:ser(M),t:Date.now()};if(storeSet('sw17-models',JSON.stringify(all))){dirty=false;updateTitle();toast('Saved "'+fileName+'" in this browser');}else toast('This browser blocked saving. Use File › Export to copy the model instead.');}
 function saveAs(){if(STANDALONE){fileSave(true);return;}dialog('Save As',`<div class="row"><label for="saveas">File name</label><input type="text" id="saveas" value="${fileName==='Untitled'?'My Model':esc(fileName)}" style="flex:1"></div><p class="lbl" style="min-width:0">Models are saved in this browser on this device.</p>`,[['Cancel'],['Save',()=>{const n=$('saveas').value.trim();if(!n)return false;fileName=n;saveModel();},true]]);setTimeout(()=>{const i=$('saveas');i&&i.select();},30);}
 function openDialog(){if(STANDALONE){fileOpen();return;}const all=savedModels();const names=Object.keys(all).sort((a,b)=>all[b].t-all[a].t);
   const list=names.length?names.map(n=>`<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line-soft);padding:4px 0"><span style="font-weight:600">${esc(n)}</span><span class="lbl" style="min-width:0">${new Date(all[n].t).toLocaleString()}</span><span class="btnrow"><button class="btn" data-open="${esc(n)}">Open</button><button class="btn" data-del="${esc(n)}">Delete</button></span></div>`).join(''):'<p class="lbl" style="min-width:0">No models saved in this browser yet. Use File › Save to keep one here.</p>';
   const d=dialog('Open',`<div>${list}</div><div class="row"><label for="openfile" style="min-width:0">Or import a .json model file</label><input type="file" id="openfile" accept=".json,application/json"></div>`,[['Close']]);
-  d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const it=all[b.dataset.open];units=it.units||units;setPrecision(it.precision);loadModelString(it.model,b.dataset.open);closeDialog();});
+  d.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{const it=all[b.dataset.open];units=it.units||units;setPrecision(it.precision);setSides(it.sides);loadModelString(it.model,b.dataset.open);closeDialog();});
   d.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{delete all[b.dataset.del];storeSet('sw17-models',JSON.stringify(all));closeDialog();openDialog();});
   $('openfile').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const o=JSON.parse(r.result);const s=o.model?o.model:r.result;if(o.units)units=o.units;setPrecision(o.precision);loadModelString(typeof s==='string'?s:JSON.stringify(s),f.name.replace(/\.json$/i,''));closeDialog();}catch(err){toast('That file is not a Sketchy model (.json).');}};r.readAsText(f);};
 }
@@ -1681,7 +1689,7 @@ async function deliverSTL(base,r){
   const ok=await webSave(base+'-stl.zip',makeZip([{name:base+'.stl',data:r.data}]));
   if(!ok)toast('File downloads are not available in this view. Use the desktop app or offline HTML to export STL.');
 }
-async function exportJSON(){if(STANDALONE){saveExport((fileName||'Untitled')+'.skw',modelFileText(),'skw');return;}if(await webSave((fileName||'Untitled')+'.json',modelFileText()))return;const txt=JSON.stringify({app:'Sketchy',units,precision,model:ser(M)});copyDialog('Export Model (JSON)','Copy this text and save it as a .json file. Import it later with File › Open.',txt);}
+async function exportJSON(){if(STANDALONE){saveExport((fileName||'Untitled')+'.sketchy',modelFileText(),'sketchy');return;}if(await webSave((fileName||'Untitled')+'.json',modelFileText()))return;const txt=JSON.stringify({app:'Sketchy',units,precision,sides:getSides(),model:ser(M)});copyDialog('Export Model (JSON)','Copy this text and save it as a .json file. Import it later with File › Open.',txt);}
 async function exportOBJ(){let out='# Sketchy OBJ export (units: inches)\n',vi=1;const fl=[];
   for(const f of M.faces){if(f.hidden)continue;const tri=triangulate(f);const base=vi;for(const q of tri.pts){const p=to3(tri.fr,[q.x,q.y]);out+=`v ${R5(p.x)} ${R5(p.z)} ${R5(-p.y)}\n`;vi++;}for(const t of tri.tris)fl.push(`f ${base+t[0]} ${base+t[1]} ${base+t[2]}`);}
   out+=fl.join('\n')+'\n';if(STANDALONE){saveExport((fileName||'Untitled')+'.obj',out,'obj');return;}if(await webSave((fileName||'Untitled')+'-obj.zip',makeZip([{name:(fileName||'Untitled')+'.obj',data:out}])))return;copyDialog('Export OBJ','Copy this text and save it as a .obj file. Y is up, units are inches.',out);}
@@ -1864,11 +1872,11 @@ function showWelcome(){let auto=null;try{auto=JSON.parse(storeGet('sw17-autosave
   const d=dialog('Welcome to Sketchy',`<div class="welcome"><div class="hero">${svg('<path d="M12 2l9 5v10l-9 5-9-5V7z" fill="#D8442E"/><path d="M12 2l9 5-9 5-9-5z" fill="#F07A4F"/><path d="M12 12v10l9-5V7z" fill="#A9301F"/>',56)}<div><h2>Welcome to Sketchy</h2><p>Choose a template to start modeling. Draw a rectangle (R), then Push/Pull (P) it into a box.</p></div></div></div>
     <div class="tpl" id="tpl">${opts.map(([k,a,b])=>`<button data-k="${k}" class="${k===choice?'on':''}"><span class="th" aria-hidden="true"></span><span><b>${a}</b><span>${b}</span></span></button>`).join('')}</div>`,[['Start using Sketchy',()=>{startWith(choice,auto);},true]],'welcome');
   d.querySelectorAll('#tpl button').forEach(b=>{b.onclick=()=>{choice=b.dataset.k;d.querySelectorAll('#tpl button').forEach(x=>x.classList.toggle('on',x===b));};b.ondblclick=()=>{choice=b.dataset.k;startWith(choice,auto);closeDialog();};});}
-function startWith(k,auto){setPrecision(k==='resume'&&auto?auto.precision:null);if(k==='resume'&&auto){units=auto.units||'arch';loadModelString(auto.model,auto.name);dirty=true;updateTitle();return;}if(k==='cabin'){units='arch';loadSample();return;}units=k;fileNew();}
+function startWith(k,auto){setPrecision(k==='resume'&&auto?auto.precision:null);setSides(k==='resume'&&auto?auto.sides:null);if(k==='resume'&&auto){units=auto.units||'arch';loadModelString(auto.model,auto.name);dirty=true;updateTitle();return;}if(k==='cabin'){units='arch';loadSample();return;}units=k;fileNew();}
 
 /* --- Theme --- */
 if(NATIVE)$('titlebar').hidden=true;
-if(STANDALONE){MENUS[0][1]=MENUS[0][1].map(it=>Array.isArray(it)&&it[0]==='Export Model (JSON)\u2026'?['Export Model (.skw)\u2026','',exportJSON]:it);}
+if(STANDALONE){MENUS[0][1]=MENUS[0][1].map(it=>Array.isArray(it)&&it[0]==='Export Model (JSON)\u2026'?['Export Model (.sketchy)\u2026','',exportJSON]:it);}
 
 (function(){let t=null;try{t=localStorage.getItem('sw17-theme');}catch(e){}if(t)document.documentElement.dataset.theme=t;
   $('themebtn').onclick=()=>{const cur=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');const nt=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=nt;try{localStorage.setItem('sw17-theme',nt);}catch(e){}};})();
@@ -1888,13 +1896,13 @@ refresh();
 requestAnimationFrame(frame);
 window.__sw={get INF(){return INF;},get camera(){return camera;},equalLength,lassoSelect,nearestGeom,fmtLen:x=>fmtLen(x),fmtArea:x=>fmtArea(x),parseLen:x=>parseLen(x),setUnits:(u,p)=>{units=u;if(p)setPrecision(p);},buildSTL,importMesh,scr:p=>scr(p),get sel(){return sel;},get EDGES(){return EDGES;},get M(){return M;},tools,setTool,pushPull,addFace,addEdge,refresh,faceById,fNormal,buildCabin,loadSample,getPick,view,undo,redo,ser};
 getDownloads();
-// Drag and drop: STL opens the import dialog, .skw/.json opens the model
+// Drag and drop: STL opens the import dialog, .sketchy/.skw/.json opens the model
 ['dragover','drop'].forEach(t=>document.addEventListener(t,e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault();}));
 document.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files[0];if(!f)return;
   if(/\.stl$/i.test(f.name)){closeDialog();importSTLDialog(f);}
-  else if(/\.(skw|json)$/i.test(f.name)){f.text().then(t=>{try{closeDialog();loadModelString(parseModelFile(t),f.name.replace(/\.(skw|json)$/i,''));filePath=null;}catch(err){toast('That file is not a Sketchy model.');}});}});
+  else if(/\.(sketchy|skw|json)$/i.test(f.name)){f.text().then(t=>{try{closeDialog();loadModelString(parseModelFile(t),f.name.replace(/\.(sketchy|skw|json)$/i,''));filePath=null;}catch(err){toast('That file is not a Sketchy model.');}});}});
 showWelcome();
-if(NATIVE&&NATIVE.initialFile)NATIVE.initialFile().then(r=>{if(!r)return;closeDialog();try{loadModelString(parseModelFile(r.data),r.name.replace(/\.(skw|json)$/i,''));filePath=r.path;}catch(e){toast('That file is not a Sketchy model.');}});
+if(NATIVE&&NATIVE.initialFile)NATIVE.initialFile().then(r=>{if(!r)return;closeDialog();try{loadModelString(parseModelFile(r.data),r.name.replace(/\.(sketchy|skw|json)$/i,''));filePath=r.path;}catch(e){toast('That file is not a Sketchy model.');}});
 })();
 </script>
 

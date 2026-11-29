@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes Sketchy. Your saved .skw files are not touched.
+# Removes Sketchy. Your saved .sketchy files are not touched.
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 pkill -f "$DATA/sketchy/sketchy" 2>/dev/null || true
 rm -rf "$DATA/sketchy" "$HOME/.local/bin/sketchy" \
